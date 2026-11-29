@@ -19,6 +19,11 @@ targets:
         CFBundleShortVersionString: "1.0"
         CFBundleVersion: "1"
         UILaunchScreen: {}
+        CFBundleIcons:
+          CFBundlePrimaryIcon:
+            CFBundleIconFiles:
+              - Icon-120
+              - Icon-180
         NSPhotoLibraryUsageDescription: 需要访问您的相册以读取照片、视频和实况照片并传输到其他设备
         NSPhotoLibraryAddUsageDescription: 需要保存接收到的照片和视频到您的系统相册
         NSLocalNetworkUsageDescription: 需要使用局域网发现附近的接收设备并高速传输照片
