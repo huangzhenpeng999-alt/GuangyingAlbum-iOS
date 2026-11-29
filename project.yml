@@ -1,0 +1,31 @@
+name: GuangyingAlbum
+options:
+  bundleIdPrefix: com.guangying
+settings:
+  base:
+    IPHONEOS_DEPLOYMENT_TARGET: "15.0"
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1"
+targets:
+  GuangyingAlbum:
+    type: application
+    platform: iOS
+    sources:
+      - Sources
+    info:
+      path: Sources/Info.plist
+      properties:
+        CFBundleDisplayName: 光影相册
+        CFBundleShortVersionString: "1.0"
+        CFBundleVersion: "1"
+        UILaunchScreen: {}
+        NSPhotoLibraryUsageDescription: 需要访问您的相册以读取照片、视频和实况照片并传输到其他设备
+        NSPhotoLibraryAddUsageDescription: 需要保存接收到的照片和视频到您的系统相册
+        NSLocalNetworkUsageDescription: 需要使用局域网发现附近的接收设备并高速传输照片
+        NSBonjourServices:
+          - _photosync._tcp
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.guangying.album
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
