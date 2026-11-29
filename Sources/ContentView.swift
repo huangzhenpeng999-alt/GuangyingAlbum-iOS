@@ -217,71 +217,18 @@ struct ContentView: View {
                 .cornerRadius(14)
             }
 
-            ScrollView {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
-                    ForEach(Array(filteredIndices.enumerated()), id: \.element) { listPos, itemIdx in
-                        AssetCell(item: photoManager.items[itemIdx])
-                            .background(
-                                GeometryReader { geo in
-                                    Color.clear.preference(
-                                        key: CellFrameKey.self,
-                                        value: [listPos: geo.frame(in: .named("photoGrid"))]
-                                    )
-                                }
-                            )
-                            .onTapGesture {
-                                photoManager.items[itemIdx].isSelected.toggle()
-                            }
+            PhotoCollectionView(
+                items: photoManager.items,
+                visibleIndices: filteredIndices,
+                onToggleIndex: { idx in
+                    photoManager.items[idx].isSelected.toggle()
+                },
+                onSetSelectionRange: { indices, state in
+                    for idx in indices {
+                        photoManager.items[idx].isSelected = state
                     }
                 }
-                .coordinateSpace(name: "photoGrid")
-                .onPreferenceChange(CellFrameKey.self) { frames in
-                    cellFrames = frames
-                }
-                .simultaneousGesture(
-                    LongPressGesture(minimumDuration: 0.25)
-                        .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named("photoGrid")))
-                        .onChanged { value in
-                            switch value {
-                            case .second(true, let drag):
-                                guard let loc = drag?.location else { return }
-                                handleDragAt(point: loc)
-                            default:
-                                break
-                            }
-                        }
-                        .onEnded { _ in
-                            dragStartPos = nil
-                            lastDragPos = nil
-                        }
-                )
-            }
-        }
-    }
-
-    private func handleDragAt(point: CGPoint) {
-        guard let hitPos = cellFrames.first(where: { $0.value.contains(point) })?.key else { return }
-        let visible = filteredIndices
-        guard hitPos >= 0 && hitPos < visible.count else { return }
-
-        if dragStartPos == nil {
-            dragStartPos = hitPos
-            lastDragPos = hitPos
-            let itemIdx = visible[hitPos]
-            dragTargetState = !photoManager.items[itemIdx].isSelected
-            photoManager.items[itemIdx].isSelected = dragTargetState
-            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-            return
-        }
-
-        guard hitPos != lastDragPos, let startPos = dragStartPos else { return }
-        lastDragPos = hitPos
-        let lo = min(startPos, hitPos)
-        let hi = max(startPos, hitPos)
-        for p in lo...hi {
-            if p >= 0 && p < visible.count {
-                photoManager.items[visible[p]].isSelected = dragTargetState
-            }
+            )
         }
     }
 
