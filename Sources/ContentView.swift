@@ -1,5 +1,13 @@
 import SwiftUI
 import Photos
+import UIKit
+
+struct CellFrameKey: PreferenceKey {
+    static var defaultValue: [Int: CGRect] = [:]
+    static func reduce(value: inout [Int: CGRect], nextValue: () -> [Int: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { $1 })
+    }
+}
 
 struct ContentView: View {
     @StateObject private var discovery = LanDiscovery()
@@ -13,6 +21,12 @@ struct ContentView: View {
     @State private var showManualIp = false
     @State private var manualIpText = ""
     @State private var alertMsg: String?
+
+    // 滑动连选状态
+    @State private var cellFrames: [Int: CGRect] = [:]
+    @State private var dragStartPos: Int? = nil
+    @State private var dragTargetState: Bool = true
+    @State private var lastDragPos: Int? = nil
 
     private let speedOptions: [(String, Int64)] = [
         ("不限速", 0),
@@ -33,6 +47,11 @@ struct ContentView: View {
 
     var selectedCount: Int {
         photoManager.items.filter { $0.isSelected }.count
+    }
+
+    var areAllUnsentSelected: Bool {
+        let unsent = photoManager.items.filter { $0.status != .sent }
+        return !unsent.isEmpty && unsent.allSatisfy { $0.isSelected }
     }
 
     var body: some View {
@@ -148,11 +167,17 @@ struct ContentView: View {
 
             HStack(spacing: 10) {
                 Button {
-                    for i in photoManager.items.indices {
-                        photoManager.items[i].isSelected = (photoManager.items[i].status != .sent)
+                    if areAllUnsentSelected {
+                        for i in photoManager.items.indices {
+                            photoManager.items[i].isSelected = false
+                        }
+                    } else {
+                        for i in photoManager.items.indices {
+                            photoManager.items[i].isSelected = (photoManager.items[i].status != .sent)
+                        }
                     }
                 } label: {
-                    Text("一键全选未传")
+                    Text(areAllUnsentSelected ? "取消全选" : "一键全选未传")
                         .font(.subheadline.bold())
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
@@ -194,13 +219,68 @@ struct ContentView: View {
 
             ScrollView {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
-                    ForEach(filteredIndices, id: \.self) { idx in
-                        AssetCell(item: photoManager.items[idx])
+                    ForEach(Array(filteredIndices.enumerated()), id: \.element) { listPos, itemIdx in
+                        AssetCell(item: photoManager.items[itemIdx])
+                            .background(
+                                GeometryReader { geo in
+                                    Color.clear.preference(
+                                        key: CellFrameKey.self,
+                                        value: [listPos: geo.frame(in: .named("photoGrid"))]
+                                    )
+                                }
+                            )
                             .onTapGesture {
-                                photoManager.items[idx].isSelected.toggle()
+                                photoManager.items[itemIdx].isSelected.toggle()
                             }
                     }
                 }
+                .coordinateSpace(name: "photoGrid")
+                .onPreferenceChange(CellFrameKey.self) { frames in
+                    cellFrames = frames
+                }
+                .simultaneousGesture(
+                    LongPressGesture(minimumDuration: 0.25)
+                        .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named("photoGrid")))
+                        .onChanged { value in
+                            switch value {
+                            case .second(true, let drag):
+                                guard let loc = drag?.location else { return }
+                                handleDragAt(point: loc)
+                            default:
+                                break
+                            }
+                        }
+                        .onEnded { _ in
+                            dragStartPos = nil
+                            lastDragPos = nil
+                        }
+                )
+            }
+        }
+    }
+
+    private func handleDragAt(point: CGPoint) {
+        guard let hitPos = cellFrames.first(where: { $0.value.contains(point) })?.key else { return }
+        let visible = filteredIndices
+        guard hitPos >= 0 && hitPos < visible.count else { return }
+
+        if dragStartPos == nil {
+            dragStartPos = hitPos
+            lastDragPos = hitPos
+            let itemIdx = visible[hitPos]
+            dragTargetState = !photoManager.items[itemIdx].isSelected
+            photoManager.items[itemIdx].isSelected = dragTargetState
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            return
+        }
+
+        guard hitPos != lastDragPos, let startPos = dragStartPos else { return }
+        lastDragPos = hitPos
+        let lo = min(startPos, hitPos)
+        let hi = max(startPos, hitPos)
+        for p in lo...hi {
+            if p >= 0 && p < visible.count {
+                photoManager.items[visible[p]].isSelected = dragTargetState
             }
         }
     }
@@ -263,63 +343,70 @@ struct AssetCell: View {
     @State private var thumb: UIImage?
 
     var body: some View {
-        ZStack {
-            if let img = thumb {
-                Image(uiImage: img)
-                    .resizable()
-                    .scaledToFill()
-            } else {
-                Color.gray.opacity(0.2)
-            }
-
-            if item.isSelected {
-                Color.blue.opacity(0.25)
-                RoundedRectangle(cornerRadius: 8)
-                    .stroke(Color.blue, lineWidth: 2.5)
-            }
-
-            VStack {
-                HStack {
-                    Spacer()
-                    Text(badgeText)
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(badgeColor)
-                        .cornerRadius(6)
-                }
-                Spacer()
-                HStack {
-                    Text(item.formatLabel)
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 2)
-                        .background(Color.black.opacity(0.6))
-                        .cornerRadius(4)
-                    Spacer()
-                    if item.isSelected {
-                        Image(systemName: "checkmark.circle.fill")
-                            .foregroundColor(.blue)
-                            .background(Circle().fill(Color.white))
+        Color.clear
+            .frame(height: 112)
+            .overlay(
+                Group {
+                    if let img = thumb {
+                        Image(uiImage: img)
+                            .resizable()
+                            .scaledToFill()
+                    } else {
+                        Color.gray.opacity(0.2)
                     }
                 }
+            )
+            .clipped()
+            .overlay(
+                Group {
+                    if item.isSelected {
+                        Color.blue.opacity(0.25)
+                        RoundedRectangle(cornerRadius: 8)
+                            .stroke(Color.blue, lineWidth: 2.5)
+                    }
+                }
+            )
+            .overlay(
+                VStack {
+                    HStack {
+                        Spacer()
+                        Text(badgeText)
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(badgeColor)
+                            .cornerRadius(6)
+                    }
+                    Spacer()
+                    HStack {
+                        Text(item.formatLabel)
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
+                            .background(Color.black.opacity(0.6))
+                            .cornerRadius(4)
+                        Spacer()
+                        if item.isSelected {
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundColor(.blue)
+                                .background(Circle().fill(Color.white))
+                        }
+                    }
+                }
+                .padding(4)
+            )
+            .cornerRadius(8)
+            .opacity(item.status == .sent ? 0.75 : 1.0)
+            .onAppear {
+                let mgr = PHImageManager.default()
+                let opts = PHImageRequestOptions()
+                opts.deliveryMode = .opportunistic
+                mgr.requestImage(for: item.asset, targetSize: CGSize(width: 240, height: 240), contentMode: .aspectFill, options: opts) { img, _ in
+                    if let img = img { self.thumb = img }
+                }
             }
-            .padding(4)
-        }
-        .frame(height: 112)
-        .clipped()
-        .cornerRadius(8)
-        .opacity(item.status == .sent ? 0.75 : 1.0)
-        .onAppear {
-            let mgr = PHImageManager.default()
-            let opts = PHImageRequestOptions()
-            opts.deliveryMode = .opportunistic
-            mgr.requestImage(for: item.asset, targetSize: CGSize(width: 240, height: 240), contentMode: .aspectFill, options: opts) { img, _ in
-                if let img = img { self.thumb = img }
-            }
-        }
     }
 
     private var badgeText: String {
